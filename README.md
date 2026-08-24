@@ -318,6 +318,17 @@ Named here so nobody has to find out by trying. Roughly in the order they matter
   `examples`, `rq` drops them), and the thing that would make offline runs and `rq diff`
   possible
 - retries and backoff; proxies and client certificates
+- declarative response checking: attach a JSON Schema to a request and have the body validated
+  against it, keyed by status code, with no script in the loop (#83). The cheapest contract test
+  there is, and `cross-q`'s OpenAPI importer already reads response schemas out of a spec — so
+  importing a spec could attach them rather than leaving you to write them
+
+**Protocols.** MCP (#82). An MCP server is JSON-RPC 2.0 with a body and a result, which is the
+shape `rq` already models, and the script runtime already gives assertions and chaining. Two
+things are genuinely new: a **stdio** transport, which means spawning and reaping a child process
+for the first time, and the fact that the session is **stateful** — `initialize` must precede
+anything else, so either the handshake is implicit per run or a document describes a session of
+several calls.
 
 **Rendering.** Terminal-width-aware tables: columns are sized to their content, so a table
 with long cells is wider than an 80-column window and wraps. Nothing is truncated.
@@ -326,7 +337,16 @@ with long cells is wider than an 80-column window and wraps. Nothing is truncate
 Requestly is export-only; `curl` has no exporter.
 
 **Packaging.** No release binaries, no Homebrew tap, no apt repo. `rq` is also taken on
-crates.io, so publishing means a different crate name with `[[bin]] name = "rq"`.
+crates.io, so publishing means a different crate name with `[[bin]] name = "rq"`. This one is
+upstream of the agent skills below: a skill whose install step is "first install Rust" will not
+be adopted.
+
+**Agents.** `rq` is most useful when an agent is driving it, and no agent knows it exists. Two
+halves: `rq setup-claude` / `rq setup-coding-agents`, which install skills into whatever agent
+folders a project already has (#84); and the same skills published to skill registries, so an
+agent can find `rq` *before* it is installed locally (#85). The design point is one generator,
+two channels — the skill body is emitted from the binary's own help, so it cannot describe a flag
+this version does not have, and two hand-maintained copies cannot drift apart.
 
 **Not planned:** an editor. `rq e` hands the file to `$EDITOR`, and that is the whole feature —
 see [`docs/RQ-FORMAT.md`](docs/RQ-FORMAT.md#not-planned-editing).
