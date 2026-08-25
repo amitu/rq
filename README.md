@@ -336,10 +336,13 @@ with long cells is wider than an 80-column window and wraps. Nothing is truncate
 **Formats.** OpenAPI/Swagger, Insomnia, HAR, Hoppscotch, `.http`, Hurl — see the table above.
 Requestly is export-only; `curl` has no exporter.
 
-**Packaging.** No release binaries, no Homebrew tap, no apt repo. `rq` is also taken on
-crates.io, so publishing means a different crate name with `[[bin]] name = "rq"`. This one is
-upstream of the agent skills below: a skill whose install step is "first install Rust" will not
-be adopted.
+**Packaging.** No Homebrew tap, no apt repo, and `rq` is taken on crates.io — so publishing
+there means a different crate name with `[[bin]] name = "rq"`. Release binaries do now exist for
+macOS and Linux on both architectures (see *Install*), which unblocks the agent skills below: a
+skill whose install step was "first install Rust" would not have been adopted. Windows is untried
+rather than ruled out — the only unix-specific code is the `SIGPIPE` restore, already
+`#[cfg(unix)]`-gated, so it is a matter of trying the target and finding out what QuickJS and the
+terminal rendering do there.
 
 **Agents.** `rq` is most useful when an agent is driving it, and no agent knows it exists. Two
 halves: `rq setup-claude` / `rq setup-coding-agents`, which install skills into whatever agent
@@ -361,12 +364,35 @@ see [`docs/RQ-FORMAT.md`](docs/RQ-FORMAT.md#not-planned-editing).
 
 ## Install
 
-There are no packages yet — no Homebrew tap, no apt repo, no release binaries. Until there
-are, it is one command, and you need a Rust toolchain ([rustup](https://rustup.rs)):
+No Homebrew tap and no apt repo yet. There are **release binaries**, and there is source.
+
+### A release binary — no Rust needed
+
+Each release carries one archive per platform, containing `rq`, `cq` (the converter) and
+`rq-testbed` (the demo backend the tutorial below uses), plus a `.sha256` beside it.
 
 ```bash
-git clone https://github.com/browserstack/rq && cd rq
+# pick your platform: {aarch64,x86_64}-apple-darwin, {x86_64,aarch64}-unknown-linux-gnu
+TAG=v0.1.0 TARGET=aarch64-apple-darwin
+curl -fsSLO "https://github.com/amitu/rq/releases/download/$TAG/rq-$TAG-$TARGET.tar.gz"
+curl -fsSLO "https://github.com/amitu/rq/releases/download/$TAG/rq-$TAG-$TARGET.tar.gz.sha256"
+shasum -a 256 -c "rq-$TAG-$TARGET.tar.gz.sha256"     # verify before you run it
+tar -xzf "rq-$TAG-$TARGET.tar.gz"
+install -m755 "rq-$TAG-$TARGET"/{rq,cq,rq-testbed} ~/.local/bin/
+```
+
+On macOS the binaries are unsigned, so Gatekeeper will quarantine a downloaded archive:
+`xattr -d com.apple.quarantine ~/.local/bin/rq` (and the same for `cq`) clears it.
+
+### From source
+
+One command, and you need a Rust toolchain ([rustup](https://rustup.rs)). The repo pins its
+toolchain in `rust-toolchain.toml`, so rustup fetches the right version on first build.
+
+```bash
+git clone https://github.com/amitu/rq && cd rq
 cargo install --path crates/rq            # → ~/.cargo/bin/rq
+cargo install --path crates/cross-q       # optional: the `cq` converter
 cargo install --path crates/rq-testbed    # optional: the demo backend
 ```
 

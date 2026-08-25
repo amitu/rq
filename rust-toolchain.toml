@@ -1,0 +1,8 @@
+# Pinned rather than floating on `stable`, so a build here, a build in CI and a
+# build in the release workflow are the same build. Bumping this is a deliberate
+# act with its own commit.
+#
+# Distinct from `rust-version` in Cargo.toml, which is the MSRV — the oldest
+# toolchain the crates claim to support. This is what we actually build with.
+[toolchain]
+channel = "1.97.1"

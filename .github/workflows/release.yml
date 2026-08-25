@@ -1,0 +1,166 @@
+# Build `rq`, `cq` and `rq-testbed` for every platform they run on, and attach the
+# binaries to a release.
+#
+# Takes a tag and assumes Cargo.toml already says that version — the tag is the
+# input, not something this derives. Deliberate: a workflow that edits versions
+# during a release is a workflow that can disagree with the commit it built from.
+#
+# Every target is built on its **own native runner**, with one exception noted in
+# the matrix. Cross-compiling would be fewer jobs, but `rquickjs` — the QuickJS
+# engine `rq` embeds so that scripts run with no Node present — wants a C
+# toolchain for the target, and every hour spent feeding cross-linkers is an hour
+# not spent on the product. Native runners are free here.
+#
+# Windows is absent, but unlike the unix-socket blockers elsewhere this is
+# **untried rather than ruled out**: the only unix-specific code in `rq` is the
+# `SIGPIPE` restore in `crates/rq/src/main.rs`, and that is already correctly
+# `#[cfg(unix)]`-gated. Adding `x86_64-pc-windows-msvc` is a matter of trying it
+# and finding out what QuickJS and the terminal rendering do there — not a design
+# question. It is left out of the first release rather than making that release
+# red.
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Tag to build and attach binaries to, e.g. v0.1.0"
+        required: true
+        type: string
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  # The tag reaches a shell and `actions/checkout`'s ref, and git permits `;` and
+  # `$` in ref names — so it is checked against a shape before it goes anywhere,
+  # rather than trusted because whoever dispatched the run has write access.
+  tag:
+    runs-on: ubuntu-latest
+    outputs:
+      name: ${{ steps.check.outputs.name }}
+    steps:
+      - id: check
+        env:
+          CANDIDATE: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          if ! printf '%s' "$CANDIDATE" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$'; then
+            echo "refusing to build from $CANDIDATE — expected something like v0.1.0" >&2
+            exit 1
+          fi
+          echo "name=$CANDIDATE" >> "$GITHUB_OUTPUT"
+
+  build:
+    name: ${{ matrix.target }}
+    needs: tag
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ needs.tag.outputs.name }}
+      TARGET: ${{ matrix.target }}
+    strategy:
+      # One platform failing should not hide whether the others work.
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            runner: macos-latest
+            native: true
+          # The one cross-build worth doing: Apple ships both SDKs, so clang
+          # targets x86_64 from an arm64 host with no third-party linker and
+          # QuickJS builds happily. Intel macOS runners are being retired, and
+          # cross-building removes the dependence on hardware that is going away.
+          - target: x86_64-apple-darwin
+            runner: macos-latest
+            native: false
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-22.04
+            native: true
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-22.04-arm
+            native: true
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # Safe to interpolate: the tag job has already established its shape.
+          ref: ${{ needs.tag.outputs.name }}
+
+      # rust-toolchain.toml pins the version, so rustup installs that and nothing
+      # here needs to name it twice.
+      - name: install the pinned toolchain
+        run: |
+          set -euo pipefail
+          rustup show active-toolchain || rustup toolchain install
+          rustup target add "$TARGET"
+          rustc --version
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: ${{ matrix.target }}
+
+      # Only the three shipping binaries. `cq-wasm` is the npm artifact and is
+      # built by its own toolchain for `wasm32-unknown-unknown`; building it for a
+      # native target here would be time spent on something nobody downloads.
+      - name: build
+        run: cargo build --release --locked --target "$TARGET" -p rq -p cross-q -p rq-testbed
+
+      # Only where the binary can actually execute. The x86_64 macOS build is
+      # cross-compiled, and while the runner may well have Rosetta, a release
+      # should not depend on an emulator being installed to know whether it works.
+      #
+      # CI already runs the suite on every PR — but on `ubuntu-latest` only. This
+      # is the one place aarch64 Linux and both macOS architectures get tested.
+      - name: test
+        if: matrix.native
+        run: cargo test --release --locked --target "$TARGET"
+
+      - name: check they run
+        if: matrix.native
+        # An unrunnable binary is the one failure packaging cannot catch.
+        run: |
+          set -euo pipefail
+          "./target/$TARGET/release/rq" --help
+          "./target/$TARGET/release/cq" --help
+
+      - name: package
+        id: package
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="rq-${TAG}-${TARGET}"
+          mkdir -p "dist/${name}"
+
+          # `rq` and `cq` are the products. `rq-testbed` rides along because the
+          # README's own tutorial ("Try it against something real") tells you to
+          # run it — and the people downloading a binary are precisely the people
+          # without a `cargo` to run it with. It is dependency-free and under a
+          # megabyte.
+          for bin in rq cq rq-testbed; do
+            cp "target/${TARGET}/release/${bin}" "dist/${name}/"
+            strip "dist/${name}/${bin}" || true    # cosmetic; never fail a release for it
+          done
+          cp README.md LICENSE "dist/${name}/"
+
+          tar -C dist -czf "dist/${name}.tar.gz" "${name}"
+          # Checksums beside the archive: a binary downloaded over a network
+          # somebody else administers is worth being able to verify.
+          ( cd dist && shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256" )
+          echo "archive=dist/${name}.tar.gz" >> "$GITHUB_OUTPUT"
+
+      - name: attach to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ARCHIVE: ${{ steps.package.outputs.archive }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          # `--clobber` so re-running a build replaces its asset rather than
+          # failing half way through a release nobody can now finish.
+          gh release upload "$TAG" "$ARCHIVE" "$ARCHIVE.sha256" \
+            --clobber --repo "$REPO"
