@@ -1,5 +1,6 @@
 import type { ExecutionMetadata, FeatureFlags, Json, RuntimeComponent, SandboxHostCallbacks, ScriptPhase, ScriptExecutionMode, StreamReader } from './contract.js';
 import type { SandboxExecutionEvent } from './engine/host-types.js';
+import type { PackageGate } from './definitions/index.js';
 import type { EntryType, EnvironmentVariables, GraphQLResponse, GrpcScriptResponse, HttpResponse, ParsedGraphQLRequest, ParsedGrpcRequest, ParsedHttpRequest, ScriptMessageInput } from './model.js';
 /** Read-side cookie seed for `rq.cookies.jar(host)` (ADR-105): pre-fetched cookies per allowed host. */
 export interface CookieJarSeed {
@@ -46,8 +47,12 @@ export interface ScriptExecutionInput {
     entryType?: EntryType;
     /** User npm packages available to require() (name → version). */
     userPackages?: Record<string, string>;
-    /** Packages denied to require(). */
-    blacklistedPackages?: string[];
+    /**
+     * The pre-resolved package gate (ADR-215): the malicious-package denied names (ADR-087) and the
+     * org's effective package policy (ADR-214). Both are enforced by one synchronous lookup in both
+     * require chains. Omit for the ungoverned posture — the default is {@link UNRESTRICTED_PACKAGE_GATE}.
+     */
+    blacklistedPackages?: PackageGate;
     /** On-message batch (realtime phase): the messages to iterate. */
     messageBatch?: readonly ScriptMessageInput[];
 }

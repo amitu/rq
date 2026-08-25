@@ -19,7 +19,7 @@
  *     of that callback, with an in-isolate module cache and CommonJS eval for
  *     source bundles. The bundle eval happens INSIDE the isolate (HARD INVARIANT).
  */
-import type { SafePackageResolver, ScriptPackageUnsupportedReason } from '../../index.js';
+import type { PackageGate, SafePackageResolver, ScriptPackageUnsupportedReason } from '../../index.js';
 import type { SourceBundler } from './source-bundler.js';
 /** What the host bundle-require callback returns to the in-isolate require. */
 type BundleRequireResult = {
@@ -46,8 +46,13 @@ export interface BundleRequireDeps {
     readonly bundler: SourceBundler;
     /** Raw source for user-authored packages, keyed by name (ADR-087). */
     readonly userPackages: Record<string, string> | undefined;
-    /** Package names blocked by the blacklist filter (ADR-087 Tier 3.5). */
-    readonly blacklistedPackages: readonly string[];
+    /**
+     * The pre-resolved package gate (ADR-215). Two terms — the names the blacklist filter blocked
+     * (ADR-087) and the org's effective package policy — both evaluated by one synchronous in-memory
+     * lookup in `classifyRequire` below, with no async resolution and no disk read (the requested
+     * version travels on the require id, so none is needed).
+     */
+    readonly blacklistedPackages: PackageGate;
     /**
      * Returns the BUILD-TIME IIFE string for a SOURCE_BUNDLE built-in package id
      * (from `VENDOR_IIFES`), or undefined if not present. Built-ins (chai, uuid,

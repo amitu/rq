@@ -16,6 +16,7 @@ import type {
 // `ScriptExecutionInput` from here — erased at build, and it keeps `Sandbox` honest: whoever
 // implements this streams inflated results, not the guest's raw ones.
 import type { SandboxExecutionEvent } from './engine/host-types.js';
+import type { PackageGate } from './definitions/index.js';
 import type {
   EntryType,
   EnvironmentVariables,
@@ -76,8 +77,12 @@ export interface ScriptExecutionInput {
   entryType?: EntryType;
   /** User npm packages available to require() (name → version). */
   userPackages?: Record<string, string>;
-  /** Packages denied to require(). */
-  blacklistedPackages?: string[];
+  /**
+   * The pre-resolved package gate (ADR-215): the malicious-package denied names (ADR-087) and the
+   * org's effective package policy (ADR-214). Both are enforced by one synchronous lookup in both
+   * require chains. Omit for the ungoverned posture — the default is {@link UNRESTRICTED_PACKAGE_GATE}.
+   */
+  blacklistedPackages?: PackageGate;
   /** On-message batch (realtime phase): the messages to iterate. */
   messageBatch?: readonly ScriptMessageInput[];
 }

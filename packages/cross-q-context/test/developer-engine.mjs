@@ -36,7 +36,7 @@ const input = {
   context,
   entryId: 'entry-1',
   entryType: 'http',
-  blacklistedPackages: [],
+  blacklistedPackages: { deniedNames: [], policy: { choice: 'allow_all' } },
 };
 
 // 1. NodeSandbox (node:vm) directly.
@@ -80,7 +80,7 @@ const bruInput = {
   context,
   entryId: 'bru-1',
   entryType: 'http',
-  blacklistedPackages: [],
+  blacklistedPackages: { deniedNames: [], policy: { choice: 'allow_all' } },
 };
 const bruResult = (await drain(await new NodeSandbox().execute(bruInput))).find((e) => e.type === 'result')?.result;
 assert.ok(bruResult && !bruResult.error, `no error (got: ${bruResult?.error})`);
@@ -99,7 +99,7 @@ ok('DispatchingSandbox runs a Bruno script on the developer engine');
 // here we prove the dev-engine wiring — the facade and its methods are what require() returns.
 const axiosLoadSrc =
   "const axios = require('axios'); bru.setEnvVar('t', [typeof axios, typeof axios.get, typeof axios.post, typeof axios.create].join(':'));";
-const axiosLoad = (await drain(await new NodeSandbox().execute({ script: axiosLoadSrc, phase: 'post-response', mode: 'developer', context, entryId: 'ax-1', entryType: 'http', blacklistedPackages: [] }))).find((e) => e.type === 'result')?.result;
+const axiosLoad = (await drain(await new NodeSandbox().execute({ script: axiosLoadSrc, phase: 'post-response', mode: 'developer', context, entryId: 'ax-1', entryType: 'http', blacklistedPackages: { deniedNames: [], policy: { choice: 'allow_all' } } }))).find((e) => e.type === 'result')?.result;
 assert.ok(axiosLoad && !axiosLoad.error, `no error (got: ${axiosLoad?.error})`);
 assert.equal(axiosLoad.mutationDiff.environment.t.localValue, 'function:function:function:function', "require('axios') → facade with get/post/create");
 ok("require('axios') resolves to the facade on the developer engine");
@@ -108,7 +108,7 @@ ok("require('axios') resolves to the facade on the developer engine");
 // draws from crypto.getRandomValues (the Safe crypto bridge / real node crypto); tv4 is pure JS.
 const libScript =
   "const { nanoid } = require('nanoid'); const tv4 = require('tv4'); const id = nanoid(); bru.setEnvVar('lib', typeof id + ':' + (id.length > 10) + ':' + tv4.validate({ n: 5 }, { type: 'object', properties: { n: { type: 'number' } } }));";
-const libInput = { script: libScript, phase: 'post-response', mode: 'developer', context, entryId: 'lib-1', entryType: 'http', blacklistedPackages: [] };
+const libInput = { script: libScript, phase: 'post-response', mode: 'developer', context, entryId: 'lib-1', entryType: 'http', blacklistedPackages: { deniedNames: [], policy: { choice: 'allow_all' } } };
 const libDispatcher = new DispatchingSandbox(new NodeSandbox());
 const devLib = (await drain(await libDispatcher.execute({ ...libInput, mode: 'developer' }))).find((e) => e.type === 'result')?.result;
 assert.ok(devLib && !devLib.error, `no error (got: ${devLib?.error})`);

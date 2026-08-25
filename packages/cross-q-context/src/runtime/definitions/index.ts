@@ -119,6 +119,13 @@ export {
   type DuplicatePackageError,
   type ExtractedRequire,
   type ValidateRequiresResult,
+  type EffectivePackagePolicy,
+  type PackageGate,
+  UNRESTRICTED_PACKAGE_GATE,
+  isEngineBundledRequireId,
+  isPackageAllowedByPolicy,
+  orgPolicyBlockedMessage,
+  createAdminPolicyFilter,
 } from './script-packages/index.js';
 export {
   USER_PACKAGE_EXTENSION,
