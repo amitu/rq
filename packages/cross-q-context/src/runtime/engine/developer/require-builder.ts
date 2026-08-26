@@ -3,8 +3,12 @@ import { builtinModules, createRequire } from 'node:module';
 import {
   EXTERNAL_BUILTIN_PACKAGES,
   NODE_BUILTIN_PACKAGES,
+  UNRESTRICTED_PACKAGE_GATE,
   extractPackageName,
+  isEngineBundledRequireId,
+  isPackageAllowedByPolicy,
   isUserPackageRequire,
+  orgPolicyBlockedMessage,
   parseRequireId,
 } from '../../index.js';
 
@@ -15,7 +19,7 @@ import type { VmPackageEvaluator } from './vm-package-evaluator.js';
 
 import { VENDOR_IIFES } from '../index.js';
 
-import type { DeveloperAsyncTreatment, PackageResolver } from '../../index.js';
+import type { DeveloperAsyncTreatment, PackageGate, PackageResolver } from '../../index.js';
 import type { RegistryTimerGlobals } from './registry-aware-builtins.js';
 import type { AsyncRegistry } from '../index.js';
 
@@ -115,7 +119,8 @@ function mapResolverError(id: string, err: unknown): Error {
  * 1. Per-execution cache → hit? return
  * 2. External built-in packages (IIFE-bundled, pre-evaluated in host context)
  * 3. User-authored packages (.js suffix — delegated to vmEvaluator for VM-realm execution)
- * 3.5. Blacklisted packages — blocked by ADR-087 blacklist filter, "not allowed" error
+ * 3.5. The package gate — ADR-087's denied names, then ADR-215's org package policy (the engine's
+ *      own bundled set and the blocked Node built-ins are exempt from the policy term)
  * 4. PackageResolver (user-installed npm packages) → resolve() !== undefined? cache + return
  * 5. Allowed Node built-ins (13 safe modules — see NODE_BUILTIN_PACKAGES)
  * 6. Error with descriptive message
@@ -127,6 +132,10 @@ function mapResolverError(id: string, err: unknown): Error {
  * @param vmEvaluator — optional evaluator that runs source inside the VM context (CommonJS wrapping, cycle detection)
  * @param resolver — optional PackageResolver for user-installed npm packages (ADR-079)
  * @param contextId — optional context identifier routing resolution to the correct per-script node_modules
+ * @param blacklistedPackages — the pre-resolved package gate (ADR-215): the blacklist's denied
+ *   names plus the org's effective package policy. Both are evaluated by synchronous lookup at
+ *   Tier 3.5 — a denied name refuses whatever the policy says, and no `allow_all` overrides it.
+ *   Defaults to {@link UNRESTRICTED_PACKAGE_GATE} (the ungoverned posture).
  * @param asyncTreatment — the per-execution `AsyncRegistry` plus the registry-backed timer
  *   globals, used to keep a `require()`d built-in's async work visible to the drain
  *   (ADR-219, RQ-5671 Phase 3). Omit only where no registry exists; the built-ins
@@ -137,7 +146,7 @@ export function createRequireFn(
   vmEvaluator?: VmPackageEvaluator,
   resolver?: PackageResolver,
   contextId?: string,
-  blacklistedPackages: string[] = [],
+  blacklistedPackages: PackageGate = UNRESTRICTED_PACKAGE_GATE,
   asyncTreatment?: { readonly registry: AsyncRegistry<never>; readonly timers: RegistryTimerGlobals },
 ): (id: string) => unknown {
   const cache = new Map<string, unknown>();
@@ -178,11 +187,30 @@ export function createRequireFn(
       );
     }
 
-    // Tier 3.5: Blacklisted packages — blocked by the blacklist filter (ADR-087).
-    if (blacklistedPackages.length > 0) {
-      const parsed = parseRequireId(id);
-      if (parsed.packageName && blacklistedPackages.includes(parsed.packageName)) {
+    // Tier 3.5: the package gate — the malicious-package denied names (ADR-087) and the org's
+    // effective package policy (ADR-215), evaluated by one synchronous in-memory lookup. NO DISK
+    // READ is permitted here: this runs per `require()` on the Developer path, and the requested
+    // version travels on the require id, so none is needed (FR-15, §6.8).
+    //
+    // The ungoverned case — no denied names, no org policy — is every host on day one and is
+    // short-circuited before the parse, so the gate costs an unrestricted script nothing.
+    const ungoverned =
+      blacklistedPackages.deniedNames.length === 0 && blacklistedPackages.policy.choice === 'allow_all';
+    const parsed = ungoverned ? undefined : parseRequireId(id);
+    if (parsed?.packageName) {
+      if (blacklistedPackages.deniedNames.includes(parsed.packageName)) {
         throw createPackageError(`Package '${parsed.packageName}' is not allowed.`);
+      }
+      // The policy governs EXTERNAL packages only. Two exemptions, both explicit rather than
+      // implied by tier order — Developer already served the engine's bundled set at Tier 2 above,
+      // but Safe evaluates its gate BEFORE dispatching them, so stating the carve-out here is what
+      // makes the two engines answer the same script the same way (FR-13). A blocked Node built-in
+      // (`fs`, `child_process`) is never an npm package either, and keeps its own Tier 6a message
+      // rather than being reattributed to the admin.
+      const bareId = id.startsWith('node:') ? id.slice(5) : id;
+      const exempt = isEngineBundledRequireId(id) || BLOCKED_NODE_BUILTINS.has(id) || BLOCKED_NODE_BUILTINS.has(bareId);
+      if (!exempt && !isPackageAllowedByPolicy(blacklistedPackages.policy, parsed.packageName, parsed.version)) {
+        throw createPackageError(orgPolicyBlockedMessage(parsed.packageName));
       }
     }
 

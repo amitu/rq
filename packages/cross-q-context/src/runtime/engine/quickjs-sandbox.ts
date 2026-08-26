@@ -21,6 +21,7 @@ import { newQuickJSAsyncWASMModuleFromVariant } from 'quickjs-emscripten-core';
 import { VENDOR_IIFES } from './vendor-codegen/vendor-iifes.js';
 import { dlog } from './isolated/debug-log.js';
 import { PHASE_DESCRIPTORS } from '../index.js';
+import { UNRESTRICTED_PACKAGE_GATE } from '../definitions/index.js';
 
 import { QuickJsEngine } from './engine.js';
 import { ISOLATE_SHIMS } from './isolated/isolate-shim-order.js';
@@ -79,7 +80,7 @@ export const NODE_QUICKJS_HOST: QuickJsHostConfig = {
       const requireDeps: BundleRequireDeps = {
         bundler,
         userPackages: input.userPackages,
-        blacklistedPackages: input.blacklistedPackages ?? [],
+        blacklistedPackages: input.blacklistedPackages ?? UNRESTRICTED_PACKAGE_GATE,
         vendorIife: (id: string): string | undefined => vendorIifeLookup[id],
         userPackageResolveDir: moduleAnchorDir,
         resolver,

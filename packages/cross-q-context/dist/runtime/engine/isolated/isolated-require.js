@@ -19,7 +19,7 @@
  *     of that callback, with an in-isolate module cache and CommonJS eval for
  *     source bundles. The bundle eval happens INSIDE the isolate (HARD INVARIANT).
  */
-import { EXTERNAL_BUILTIN_PACKAGES, NODE_BUILTIN_PACKAGES, extractPackageName, isUserPackageRequire, parseRequireId, } from '../../index.js';
+import { EXTERNAL_BUILTIN_PACKAGES, NODE_BUILTIN_PACKAGES, extractPackageName, isEngineBundledRequireId, isPackageAllowedByPolicy, isUserPackageRequire, parseRequireId, } from '../../index.js';
 import { builtinModules } from 'node:module';
 import { createPackageError } from './package-error-sentinel.js';
 import { NEEDS_BRIDGE_MODULE_GLOBALS } from './needs-bridge-globals.js';
@@ -70,11 +70,27 @@ function classifyRequire(id, deps) {
         }
         throw createPackageError(`Package '${name}' not found in project. Check the package name or create it in the Package Library.`);
     }
-    // Tier: blacklist (ADR-087 Tier 3.5).
-    if (deps.blacklistedPackages.length > 0) {
-        const parsed = parseRequireId(id);
-        if (parsed.packageName && deps.blacklistedPackages.includes(parsed.packageName)) {
-            throw createImpossiblePackageError(parsed.packageName, 'other');
+    // Tier 3.5: the package gate — ADR-087's denied names and ADR-215's org package policy, one
+    // synchronous in-memory lookup for both. A denied name refuses whatever the policy says.
+    // Short-circuited for the ungoverned case — no denied names, no org policy — which is every host
+    // on day one, so the gate costs an unrestricted script nothing.
+    const ungoverned = deps.blacklistedPackages.deniedNames.length === 0 && deps.blacklistedPackages.policy.choice === 'allow_all';
+    const gated = ungoverned ? undefined : parseRequireId(id);
+    if (gated?.packageName) {
+        if (deps.blacklistedPackages.deniedNames.includes(gated.packageName)) {
+            throw createImpossiblePackageError(gated.packageName, 'other');
+        }
+        // The policy governs EXTERNAL packages only, and stating that HERE is what keeps the two
+        // engines in step: this gate runs BEFORE the classified-built-in dispatch below, so without the
+        // carve-out `deny` would break `moment` and the `_` / `CryptoJS` / `xml2Json` convenience
+        // globals (which resolve through this very chain) in Safe mode ALONE, while Developer served
+        // them at its earlier tier and never noticed (FR-13). A Node built-in outside the safe set
+        // keeps its own `impossible` message below rather than being reattributed to the admin — it was
+        // never an npm package to approve.
+        const bare = id.startsWith('node:') ? id.slice(5) : id;
+        const exempt = isEngineBundledRequireId(id) || builtinModules.includes(bare);
+        if (!exempt && !isPackageAllowedByPolicy(deps.blacklistedPackages.policy, gated.packageName, gated.version)) {
+            throw createImpossiblePackageError(gated.packageName, 'org_policy');
         }
     }
     // Tier: classified built-ins — dispatch by safeModeClass.

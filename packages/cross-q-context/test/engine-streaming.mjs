@@ -32,7 +32,7 @@ const reader = await sandbox.execute({
   context,
   entryId: 'entry-1',
   entryType: 'http',
-  blacklistedPackages: [],
+  blacklistedPackages: { deniedNames: [], policy: { choice: 'allow_all' } },
 });
 
 // Drain the StreamReader — the app's consumption pattern.

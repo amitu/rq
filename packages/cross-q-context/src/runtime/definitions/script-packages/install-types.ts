@@ -6,6 +6,8 @@
  * @see ADR-083 D-3 (install observability)
  */
 
+import type { EffectivePackagePolicy } from './package-gate.js';
+
 // ---------------------------------------------------------------------------
 // Install Request
 // ---------------------------------------------------------------------------
@@ -13,6 +15,13 @@
 export interface InstallRequest {
   readonly contextId: string;
   readonly packages: ReadonlyArray<InstallPackageSpec>;
+  /**
+   * The run's effective org package policy (ADR-215), forwarded to the trusted side that owns the
+   * install gate so it can compose an `AdminPolicyFilter` (see `createAdminPolicyFilter`) with the
+   * malicious-package blacklist. Absent means unrestricted — which is what a host with no policy
+   * cache, and every user without an org policy, is.
+   */
+  readonly policy?: EffectivePackagePolicy;
 }
 
 export interface InstallPackageSpec {

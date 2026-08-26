@@ -14,5 +14,5 @@ export { createSendRequest, SendRequestError, SendRequestInvalidArgs, } from './
 export { GLOBAL_NAMES } from './codegen/globals-list.js';
 export { DEPRECATED_IDENTIFIERS, SHIMMED_IDENTIFIERS, createDeprecationProxy, createDeprecatedPostmanShims, formatDeprecationMessage, } from './deprecated-identifiers.js';
 export { EXTERNAL_BUILTIN_PACKAGES, NODE_BUILTIN_PACKAGES, NODE_TYPES_VERSION, } from './builtInPackages/index.js';
-export { parseRequireId, composeFilters, validateRequires, } from './script-packages/index.js';
+export { parseRequireId, composeFilters, validateRequires, UNRESTRICTED_PACKAGE_GATE, isEngineBundledRequireId, isPackageAllowedByPolicy, orgPolicyBlockedMessage, createAdminPolicyFilter, } from './script-packages/index.js';
 export { USER_PACKAGE_EXTENSION, extractPackageName, isUserPackageRequire, toUserPackageRequireId, } from './script-packages/user-packages.js';

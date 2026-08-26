@@ -1,6 +1,19 @@
 export { parseRequireId, type ParsedRequireId } from './parse-require-id.js';
 
 export {
+  type EffectivePackagePolicy,
+  type PackageGate,
+  UNRESTRICTED_PACKAGE_GATE,
+} from './package-gate.js';
+
+export {
+  isEngineBundledRequireId,
+  isPackageAllowedByPolicy,
+  orgPolicyBlockedMessage,
+  createAdminPolicyFilter,
+} from './policy-gate.js';
+
+export {
   type InstallRequest,
   type InstallPackageSpec,
   type InstallEvent,

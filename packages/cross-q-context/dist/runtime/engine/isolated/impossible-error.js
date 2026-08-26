@@ -15,6 +15,7 @@
  * set of reasons — not a free-form interpolation of arbitrary runtime values.
  */
 import { createPackageError } from './package-error-sentinel.js';
+import { orgPolicyBlockedMessage } from '../../index.js';
 /**
  * The guided next-step copy per reason — a closed map, so the message stays a
  * bounded static string (the package id is the only interpolated value, and it
@@ -25,8 +26,24 @@ const GUIDANCE = {
     live_socket: 'it needs a live network socket, which Safe mode does not expose. Use the built-in fetch, or switch this request to Developer mode.',
     live_fs: 'it needs live filesystem access, which Safe mode does not expose. Switch this request to Developer mode to use it.',
     asymmetric_crypto: 'asymmetric crypto (RS256/ES/PS) is not available in Safe mode. Use HS256, or switch this request to Developer mode.',
+    // Never reached: `org_policy` takes the `messageFor` branch below, because it is an
+    // administrative refusal and not a Safe-mode ceiling. Present so the map stays total over the
+    // union — a reason added without its copy is then a compile error, not a blank clause.
+    org_policy: 'it is blocked by your organization.',
     other: 'it is not supported in Safe mode. Switch this request to Developer mode to use it.',
 };
+/**
+ * The message for a guided error. Every reason but `org_policy` composes into the fixed
+ * `cannot be used in Safe mode — ` prefix; `org_policy` returns the attributed FR-21 sentence
+ * instead, because framing an admin's denial as an engine limitation would blame the engine for a
+ * decision the member's own organization made — the exact misattribution FR-21 exists to end, and
+ * the reason both engines emit the identical sentence for a policy refusal.
+ */
+function messageFor(packageId, reason) {
+    if (reason === 'org_policy')
+        return orgPolicyBlockedMessage(packageId);
+    return `Package '${packageId}' cannot be used in Safe mode — ${GUIDANCE[reason]}`;
+}
 /**
  * Build the guided IMPOSSIBLE-tail error. The require chain throws this for any
  * package classified `impossible`.
@@ -39,9 +56,10 @@ const GUIDANCE = {
 export function createImpossiblePackageError(packageId, reason, options) {
     // Static, bounded message: `packageId` is the user-supplied require id; the
     // explanatory clause is selected from the closed GUIDANCE map.
+    const message = messageFor(packageId, reason);
     const err = options?.cause === undefined
-        ? createPackageError(`Package '${packageId}' cannot be used in Safe mode — ${GUIDANCE[reason]}`)
-        : createPackageError(`Package '${packageId}' cannot be used in Safe mode — ${GUIDANCE[reason]}`, {
+        ? createPackageError(message)
+        : createPackageError(message, {
             cause: options.cause,
         });
     // Attach the typed classification. The base PackageError already carries the

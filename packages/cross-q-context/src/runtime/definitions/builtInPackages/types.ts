@@ -23,8 +23,19 @@ export type SafeModeClass = 'source_bundle' | 'needs_bridge' | 'impossible';
  *
  * Discriminated union, not a free string (`gr-discriminated-unions`): every
  * IMPOSSIBLE blocker maps to exactly one of these.
+ *
+ * `org_policy` is not a Safe-mode ceiling but an administrative refusal (ADR-215): the org's
+ * package policy denied the package. It rides the same guided-error channel so Safe mode can
+ * classify it, but its message is the attributed FR-21 sentence, not the "cannot be used in Safe
+ * mode" copy every other reason composes into (see `impossible-error.ts`).
  */
-export type ScriptPackageUnsupportedReason = 'native_addon' | 'live_socket' | 'live_fs' | 'asymmetric_crypto' | 'other';
+export type ScriptPackageUnsupportedReason =
+  | 'native_addon'
+  | 'live_socket'
+  | 'live_fs'
+  | 'asymmetric_crypto'
+  | 'org_policy'
+  | 'other';
 
 /**
  * A safe Node.js built-in module exposed to user scripts via require().
